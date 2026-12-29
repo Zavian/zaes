@@ -69,17 +69,21 @@ function saveHashStore() {
 
 loadHashStore();
 
-// Besides images (converted), a few document types are stored as they are.
-const DOC_EXTS = ['pdf', 'txt', 'md', 'json', 'csv'];
-const NOT_ALLOWED = 'Only images, PDF and text files (txt, md, json, csv) are allowed';
+// Besides images (converted), a few document types and 3D models are stored as they are.
+const DOC_EXTS = ['pdf', 'txt', 'md', 'json', 'csv', 'glb'];
+const NOT_ALLOWED = 'Only images, PDF, text files (txt, md, json, csv) and 3D models (glb) are allowed';
 const extOf = (file) => path.extname(file.originalname || '').slice(1).toLowerCase();
 const isDoc = (file) => !file.mimetype.startsWith('image/') && DOC_EXTS.includes(extOf(file));
 const fileFilter = (req, file, cb) => (file.mimetype.startsWith('image/') || DOC_EXTS.includes(extOf(file)) ? cb(null, true) : cb(new Error(NOT_ALLOWED)));
-const STORED_EXT_RE = /\.(webp|png|pdf|txt|md|json|csv)$/i;
+const STORED_EXT_RE = /\.(webp|png|pdf|txt|md|json|csv|glb)$/i;
+
+// A .glb starts with "glTF", version 2 and its own length, so a cut-off upload is refused too.
+const isGlb = (buffer) => buffer.length > 20 && buffer.toString('latin1', 0, 4) === 'glTF' && buffer.readUInt32LE(4) === 2 && buffer.readUInt32LE(8) === buffer.length;
 
 // Returns a problem description, or '' when the bytes really are what the extension says.
 function docProblem(buffer, ext) {
   if (ext === 'pdf') return buffer.subarray(0, 5).toString('latin1') === '%PDF-' ? '' : 'That is not a PDF file';
+  if (ext === 'glb') return isGlb(buffer) ? '' : 'That is not a GLB model';
   if (buffer.includes(0)) return 'That is not a text file';
   try {
     new TextDecoder('utf-8', { fatal: true }).decode(buffer);
@@ -235,7 +239,7 @@ function isSafeRelPath(rel) {
   const file = parts.pop();
   return parts.length <= MAX_FOLDER_DEPTH
     && parts.every((p) => SEGMENT.test(p))
-    && /^[a-zA-Z0-9_-]+\.(webp|png|pdf|txt|md|json|csv)$/.test(file);
+    && /^[a-zA-Z0-9_-]+\.(webp|png|pdf|txt|md|json|csv|glb)$/.test(file);
 }
 
 function dropHashesFor(rel) {
@@ -268,7 +272,8 @@ app.use('/i', express.static(UPLOAD_DIR, {
   immutable: true,
   setHeaders: (res, file) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    if (/\.(txt|md|csv)$/i.test(file)) res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    if (/\.glb$/i.test(file)) res.setHeader('Content-Type', 'model/gltf-binary');
+    else if (/\.(txt|md|csv)$/i.test(file)) res.setHeader('Content-Type', 'text/plain; charset=utf-8');
     else if (/\.json$/i.test(file)) res.setHeader('Content-Type', 'application/json; charset=utf-8');
     if (/\.(txt|md|csv|json)$/i.test(file)) res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
   },
