@@ -1,18 +1,17 @@
-// Post-build step: prerenders every route to static HTML and writes the crawler files
+// Post-build step: writes every page as plain HTML, plus redirects and the crawler files
 // (404.html, robots.txt, sitemap.xml, llms.txt, llms-full.txt) into dist/.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { StrictMode } from 'react';
-import { renderToString } from 'react-dom/server';
+import { renderToStaticMarkup } from 'react-dom/server';
 import App from '../src/App';
 import { aboutContent } from '../src/content/about';
 import { cvData } from '../src/content/cv';
-import { otherInterests } from '../src/content/other';
+import { features, sideItems, timeline } from '../src/content/other';
 import { projects } from '../src/content/projects';
-import { skillCategories } from '../src/content/skills';
+import { otherSkills, skills } from '../src/content/skills';
 import { workExperience } from '../src/content/work';
-import { Route, SITE_URL, routes } from '../src/seo';
+import { Route, SITE_URL, redirects, routes } from '../src/seo';
 import { Project } from '../src/types';
 
 const dist = resolve(dirname(fileURLToPath(import.meta.url)), '../dist');
@@ -21,7 +20,8 @@ const template = readFileSync(resolve(dist, 'index.html'), 'utf8');
 const PERSON_ID = `${SITE_URL}/#person`;
 const IMAGE_URL = `${SITE_URL}/android-chrome-512x512.png`;
 const ROBOTS_INDEX = '<meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large" />';
-const EMPTY_ROOT = '<div id="root"></div>';
+const PAGE_SLOT = '<!--page-->';
+const TEMPLATE_NOTE = /\s*<!-- Template:.*?-->/;
 
 const write = (file: string, content: string) => {
   const target = resolve(dist, file);
@@ -76,9 +76,9 @@ const homeJsonLd = () => {
           image: IMAGE_URL,
           email: `mailto:${cvData.email}`,
           address: { '@type': 'PostalAddress', addressLocality, addressCountry },
-          worksFor: { '@type': 'Organization', name: workExperience.brands[0] },
+          worksFor: { '@type': 'Organization', name: workExperience.sites[0].name },
           sameAs: [cvData.github, cvData.linkedin],
-          knowsAbout: skillCategories.flatMap((category) => category.skills),
+          knowsAbout: skills.flatMap((skill) => skill.name.split(/, | and /)),
           knowsLanguage: cvData.languages.flatMap((l) => l.language.split(' / ')),
         },
       },
@@ -92,21 +92,27 @@ const projectJsonLd = (project: Project) => {
     '@context': 'https://schema.org',
     '@graph': [
       {
-        '@type': 'CreativeWork',
+        '@type': project.software?.type ?? 'CreativeWork',
         '@id': `${url}#creativework`,
+        ...(project.software && {
+          operatingSystem: project.software.os,
+          applicationCategory: 'DesignApplication',
+          offers: { '@type': 'Offer', price: 0, priceCurrency: 'EUR' },
+        }),
+        image: project.images.map((image) => pageUrl(image.src)),
         name: project.title,
         headline: project.subtitle,
         description: project.summary,
         url,
         keywords: project.technologies,
-        author: { '@id': PERSON_ID, name: aboutContent.name },
-        sameAs: (project.detailedContent?.links ?? []).map((link) => link.url),
+        author: { '@type': 'Person', '@id': PERSON_ID, name: aboutContent.name, url: `${SITE_URL}/` },
+        sameAs: project.links.map((link) => link.url),
       },
       {
         '@type': 'BreadcrumbList',
         itemListElement: [
           { '@type': 'ListItem', position: 1, name: 'Home', item: `${SITE_URL}/` },
-          { '@type': 'ListItem', position: 2, name: 'Projects', item: `${SITE_URL}/#projects` },
+          { '@type': 'ListItem', position: 2, name: 'Projects', item: `${SITE_URL}/#me` },
           { '@type': 'ListItem', position: 3, name: project.title, item: url },
         ],
       },
@@ -116,29 +122,58 @@ const projectJsonLd = (project: Project) => {
 
 // ---------- HTML pages ----------
 
+// React puts image preload hints in the body. They're not valid there, and the image is right below anyway
+const renderApp = (route?: Route) =>
+  renderToStaticMarkup(<App route={route} />).replace(/^(<link rel="preload"[^>]*>)+/, '');
+
+// The first version of the site used /#project/<id>. Servers never see that part, so this needs a script
+const OLD_LINKS = `<script>if (location.hash.startsWith('#project/')) location.replace('/projects/' + location.hash.slice(9))</script>`;
+
 const renderPage = (route: Route) => {
-  const markup = renderToString(
-    <StrictMode>
-      <App initialPath={route.path} />
-    </StrictMode>
-  );
-  const canonical = pageUrl(route.canonical);
+  const canonical = pageUrl(route.path);
+  const image = pageUrl(route.image);
   const jsonLd = JSON.stringify(route.project ? projectJsonLd(route.project) : homeJsonLd()).replace(/</g, '\\u003c');
 
-  let html = replaceOnce(template, EMPTY_ROOT, `<div id="root">${markup}</div>`);
+  let html = replaceOnce(template, TEMPLATE_NOTE, '');
+  html = replaceOnce(html, PAGE_SLOT, renderApp(route));
   html = replaceOnce(html, /<title>[^<]*<\/title>/, `<title>${escapeHtml(route.title)}</title>`);
-  html = setMeta(html, 'name', 'description', route.description);
   html = replaceOnce(html, /<link rel="canonical" href="[^"]*"/, `<link rel="canonical" href="${escapeHtml(canonical)}"`);
+  html = setMeta(html, 'name', 'description', route.description);
+  html = setMeta(html, 'property', 'og:type', route.project ? 'article' : 'profile');
   html = setMeta(html, 'property', 'og:url', canonical);
-  // The home page keeps its hand-written social title/description from index.html
-  if (route.project) {
-    html = setMeta(html, 'property', 'og:title', route.title);
-    html = setMeta(html, 'property', 'og:description', route.description);
-    html = setMeta(html, 'name', 'twitter:title', route.title);
-    html = setMeta(html, 'name', 'twitter:description', route.description);
-  }
-  return replaceOnce(html, '</head>', `  <script type="application/ld+json">${jsonLd}</script>\n  </head>`);
+  html = setMeta(html, 'property', 'og:title', route.title);
+  html = setMeta(html, 'property', 'og:description', route.description);
+  html = setMeta(html, 'property', 'og:image', image);
+  html = setMeta(html, 'property', 'og:image:alt', route.imageAlt);
+  html = setMeta(html, 'name', 'twitter:title', route.title);
+  html = setMeta(html, 'name', 'twitter:description', route.description);
+  html = setMeta(html, 'name', 'twitter:image', image);
+  html = setMeta(html, 'name', 'twitter:image:alt', route.imageAlt);
+  const head = `  <script type="application/ld+json">${jsonLd}</script>\n${route.path === '/' ? `    ${OLD_LINKS}\n` : ''}  </head>`;
+  return replaceOnce(html, '</head>', head);
 };
+
+const render404 = () => {
+  let html = replaceOnce(template, TEMPLATE_NOTE, '');
+  html = replaceOnce(html, PAGE_SLOT, renderApp());
+  html = replaceOnce(html, /<title>[^<]*<\/title>/, '<title>Page not found | Emanuele Sbabo</title>');
+  html = replaceOnce(html, ROBOTS_INDEX, '<meta name="robots" content="noindex" />');
+  // Nothing to share or index here, so drop the tags that would stay empty
+  return html.replace(/\s*<(?:meta (?:name|property)="(?:og:|twitter:|description)[^>]*|link rel="canonical"[^>]*)>/g, '');
+};
+
+const renderRedirect = (to: string) =>
+  `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>This page has moved</title>
+    <meta http-equiv="refresh" content="0; url=${to}" />
+    <link rel="canonical" href="${pageUrl(to)}" />
+  </head>
+  <body><p>This page has moved. <a href="${to}">Open the new address</a>.</p></body>
+</html>
+`;
 
 const outputFile = (path: string) => (path === '/' ? 'index.html' : `${path.slice(1)}.html`);
 
@@ -165,8 +200,8 @@ const llmsTxt = () =>
     bullets(projects.map((p) => `[${p.title}](${pageUrl(`/projects/${p.id}`)}): ${p.summary}`)),
     '## Work',
     bullets([
-      `${workExperience.role} at ${workExperience.company} (${workExperience.period}, ${workExperience.location}): ${workExperience.summary}`,
-      ...workExperience.technicalHighlights,
+      `${workExperience.role} at ${workExperience.company} (${workExperience.period}, ${workExperience.location}): ${workExperience.intro}`,
+      ...workExperience.stories.map((story) => `${story.title} (${story.used})`),
     ]),
     '## Optional',
     bullets([
@@ -175,28 +210,28 @@ const llmsTxt = () =>
     ]),
   ].join('\n\n') + '\n';
 
-const section = (heading: string, items?: string[]) => (items?.length ? [heading, bullets(items)] : []);
+const markdownLink = (link: { label: string; url: string }) =>
+  `[${link.label}](${link.url.startsWith('/') ? pageUrl(link.url) : link.url})`;
 
-const projectMarkdown = (p: Project) => {
-  const d = p.detailedContent;
-  return [
+const projectMarkdown = (p: Project) =>
+  [
     `### ${p.title}`,
-    `${p.subtitle}`,
+    p.subtitle,
     bullets([
       `URL: ${pageUrl(`/projects/${p.id}`)}`,
       `Period: ${p.period}`,
       `Technologies: ${p.technologies.join(', ')}`,
-      ...(d?.currentStatus ? [`Status: ${d.currentStatus}`] : []),
+      ...p.links.map(markdownLink),
     ]),
-    p.summary,
-    ...section('#### Highlights', p.highlights),
-    ...(d?.overview.length ? ['#### Overview', ...d.overview] : []),
-    ...section('#### Architecture', d?.architecture),
-    ...section('#### Key Features', d?.keyFeatures),
-    ...section('#### Technical Challenges', d?.technicalChallenges),
-    ...section('#### Links', d?.links?.map((link) => `[${link.label}](${link.url})`)),
+    ...p.intro,
+    ...p.sections.flatMap((s) => [
+      `#### ${s.title}`,
+      ...(s.paragraphs ?? []),
+      ...(s.list ? [bullets(s.list)] : []),
+      ...(s.items ? [bullets(s.items.map((item) => `${item.title}: ${item.text}`))] : []),
+      ...(s.code ? ['```\n' + s.code + '\n```'] : []),
+    ]),
   ].join('\n\n');
-};
 
 const llmsFullTxt = () =>
   [
@@ -204,33 +239,22 @@ const llmsFullTxt = () =>
     `> ${cvData.overview}`,
     facts,
     '## About',
-    ...aboutContent.paragraphs,
-    '## Work Experience',
+    ...aboutContent.intro,
+    '## Work',
     `### ${workExperience.role}, ${workExperience.company}`,
-    `${workExperience.period} · ${workExperience.location}`,
-    workExperience.summary,
-    `Brands: ${workExperience.brands.join(', ')}`,
-    ...section('#### Responsibilities', workExperience.responsibilities),
-    ...section('#### Technical Highlights', workExperience.technicalHighlights),
+    `${workExperience.period}, ${workExperience.location}`,
+    workExperience.intro,
+    bullets(workExperience.sites.map((site) => `[${site.name}](${site.url}): ${site.text}`)),
+    ...workExperience.stories.flatMap((story) => [`#### ${story.title}`, story.used, ...story.paragraphs]),
+    '## Outside work',
+    ...features.flatMap((feature) => [`### ${feature.title}`, ...feature.paragraphs]),
+    ...sideItems.flatMap((item) => [`### ${item.title}`, item.text]),
+    bullets(timeline.map((entry) => `${entry.year}: ${entry.text}`)),
     '## Projects',
     ...projects.map(projectMarkdown),
-    '## Other Interests',
-    ...otherInterests.flatMap((o) => [
-      `### ${o.title}`,
-      `${o.role} · ${o.period}`,
-      o.summary,
-      bullets(o.points),
-      ...(o.automationSystem
-        ? [
-            `#### ${o.automationSystem.title}`,
-            o.automationSystem.description,
-            `Stack: ${o.automationSystem.stack.join(', ')}`,
-            bullets(o.automationSystem.steps.map((step) => `${step.title}: ${step.desc}`)),
-          ]
-        : []),
-    ]),
     '## Skills',
-    bullets(skillCategories.map((category) => `${category.title}: ${category.skills.join(', ')}`)),
+    bullets(skills.map((skill) => `${skill.name}: ${skill.use}`)),
+    otherSkills,
     '## Languages',
     bullets(cvData.languages.map((l) => `${l.language}: ${l.level}`)),
     '## Education',
@@ -249,13 +273,17 @@ for (const route of routes) {
   write(outputFile(route.path), renderPage(route));
 }
 
-// Fallback for unknown URLs: empty root so client routing still works, never indexed
-write('404.html', replaceOnce(template, ROBOTS_INDEX, '<meta name="robots" content="noindex" />'));
+for (const { path, to } of redirects) {
+  write(outputFile(path), renderRedirect(to));
+}
+
+// GitHub Pages serves this for unknown addresses, never indexed
+write('404.html', render404());
 
 write('robots.txt', `User-agent: *\nAllow: /\n\nSitemap: ${SITE_URL}/sitemap.xml\n`);
 
 const lastmod = new Date().toISOString().slice(0, 10);
-const sitemapPaths = [...routes.filter((route) => route.path === route.canonical).map((route) => route.path), '/cv.pdf'];
+const sitemapPaths = [...routes.map((route) => route.path), '/cv.pdf'];
 write(
   'sitemap.xml',
   `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
