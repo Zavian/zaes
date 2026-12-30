@@ -3,3 +3,4 @@ node_modules/
 uploads/
 keys.json
 hashes.json
+public/deployed.json
