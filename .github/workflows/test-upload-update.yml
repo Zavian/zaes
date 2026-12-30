@@ -1,0 +1,16 @@
+name: Test the upload service's self-update
+
+on:
+  pull_request:
+    paths: [.server/upload-service/**, tools/deploy/**, .github/workflows/test-upload-update.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash tools/deploy/test-update-upload.sh

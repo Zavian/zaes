@@ -2,6 +2,18 @@
 
 Small file host. Images are converted (WebP by default, PNG with `format=png`); PDF, txt, md, json, csv and glb (3D model) files are stored as they are (content is checked: `%PDF-` header, UTF-8 text, glTF 2 header and length). Everything is served from `/i/...`; text types are served as text with `nosniff` and a sandbox CSP.
 
+## Updating
+
+Push to `main`, that is all. The Oracle box looks every 5 minutes (`tools/deploy/update-upload.sh`, put in its crontab
+by `tools/deploy/cron-sync.sh`) and installs a changed `.server/upload-service` itself.
+
+- A new version is tried on a spare port first. If it does not start, or not with the real settings, the old one stays.
+- `.env`, `uploads/`, `keys.json`, `hashes.json` and `node_modules/` are never touched.
+- https://upload.zaes.dev/deployed.json shows the version that runs, and in `held` why a newer one was held back. A
+  version that was held back is not tried again: push a fix. The full log is `~/zaes-upload-update.log` on the box.
+- A new npm package, or a file edited on the box itself, needs a hand there. `held` says so.
+- `git rev-parse --short=10 origin/main:.server/upload-service` is the version `deployed.json` should show.
+
 ## Keys
 
 - `API_KEY` in `.env` is the **admin** key: sees everything, manages invites and users, used by the gallery at `/`.

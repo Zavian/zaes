@@ -19,6 +19,13 @@ export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$G
 cd "$REPO"
 git fetch -q origin main
 git reset -q --hard origin/main
+
+# upload.zaes.dev updates itself every 5 minutes (update-upload.sh). Added to the crontab this script runs from, and
+# only when that could be read. Not on the full hour, when this script uses the same clone.
+if jobs=$(crontab -l 2>/dev/null) && grep -q cron-sync.sh <<< "$jobs" && ! grep -q update-upload.sh <<< "$jobs"; then
+  printf '%s\n' "$jobs" "2-59/5 * * * * $REPO/tools/deploy/update-upload.sh >> $HOME/zaes-upload-update.log 2>&1" | crontab -
+  log "upload.zaes.dev now updates itself"
+fi
 cd tools
 
 node scripts/sync-addons.mjs | head -1
