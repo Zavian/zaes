@@ -336,8 +336,8 @@
       <div class="brand"><span class="dot"></span> upload.zaes.dev</div>
       <div class="actions">
         <a class="btn" href="/admin.html" style="text-decoration:none;">Admin</a>
-        <input type="file" id="fileInput" multiple hidden accept="image/*,.pdf,.txt,.md,.json,.csv">
-        <button class="btn btn-primary" id="uploadBtn" title="Images are converted to WebP; PDF, txt, md, json and csv are stored as they are">Upload</button>
+        <input type="file" id="fileInput" multiple hidden accept="image/*,.pdf,.txt,.md,.json,.csv,.glb">
+        <button class="btn btn-primary" id="uploadBtn" title="Images are converted to WebP; PDF, txt, md, json, csv and glb are stored as they are">Upload</button>
         <button class="btn" id="refreshBtn">Refresh</button>
         <button class="btn" id="deleteFolderBtn" style="display:none;">Delete this folder</button>
         <button class="btn" id="lockBtn">Lock</button>
@@ -611,7 +611,7 @@
   }
 
   // ---------- Upload ----------
-  // Images are converted by the server; PDF and text files are stored as they are.
+  // Images are converted by the server; PDF, text files and 3D models are stored as they are.
   // Users' files live under u-<id>/, which the server adds itself, so it is stripped from the folder here.
   let usage = '';
   function refreshMe() {
