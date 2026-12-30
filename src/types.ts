@@ -1,19 +1,55 @@
+export interface Link {
+  label: string;
+  url: string;
+}
+
+export interface Image {
+  src: string;
+  alt: string;
+  width: number;
+  height: number;
+  // There's also a 700px wide version, named <src>-700.webp
+  small?: boolean;
+  caption?: string;
+}
+
+export interface ProjectSection {
+  title: string;
+  paragraphs?: string[];
+  list?: string[];
+  items?: { title: string; text: string }[];
+  code?: string;
+}
+
 export interface Project {
   id: string;
   title: string;
+  // Says what it is to someone who only sees a search result
+  seoTitle: string;
   subtitle: string;
   period: string;
   technologies: string[];
+  // One or two sentences: project cards, search results and llms.txt
   summary: string;
-  highlights: string[];
-  detailedContent?: {
-    overview: string[];
-    architecture?: string[];
-    technicalChallenges?: string[];
-    keyFeatures?: string[];
-    currentStatus?: string;
-    links?: { label: string; url: string; isExternal?: boolean }[];
-  };
+  intro: string[];
+  // Set for projects people can use, so search engines know it's software
+  software?: { type: 'SoftwareApplication' | 'WebApplication'; os: string };
+  links: Link[];
+  images: Image[];
+  sections: ProjectSection[];
+}
+
+export interface Site {
+  name: string;
+  url: string;
+  text: string;
+  image: Image;
+}
+
+export interface WorkStory {
+  title: string;
+  used: string;
+  paragraphs: string[];
 }
 
 export interface WorkExperience {
@@ -21,30 +57,23 @@ export interface WorkExperience {
   role: string;
   period: string;
   location: string;
-  summary: string;
-  brands: string[];
-  responsibilities: string[];
-  technicalHighlights: string[];
+  intro: string;
+  sites: Site[];
+  stories: WorkStory[];
 }
 
-export interface SkillCategory {
+// A large block with a picture in the "rest of the time" half
+export interface Feature {
   title: string;
-  skills: string[];
+  paragraphs: string[];
+  image: Image;
+  links: Link[];
 }
 
-export interface OtherInterest {
-  id: string;
+export interface SideItem {
   title: string;
-  role: string;
-  period: string;
-  summary: string;
-  points: string[];
-  automationSystem?: {
-    title: string;
-    description: string;
-    stack: string[];
-    steps: { title: string; desc: string }[];
-  };
+  text: string;
+  links?: Link[];
 }
 
 export interface CvData {
